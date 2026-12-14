@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f0e3">
+  <meta name="description" content="Ride the trail and jump over rocks and logs in this little mountain bike game.">
+  <title>Trail Rider — From Scratch</title>
+  <style>
+    :root { color-scheme: light; --paper: #f7f0e3; --card: #fffaf1; --ink: #27333a; --muted: #758087; --accent: #bd684f; --line: #e2d5c1; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 1.25rem; color: var(--ink); background: var(--paper); font-family: Georgia, "Times New Roman", serif; }
+    .game { width: min(100%, 1160px); padding: clamp(1rem, 3vw, 2rem); border: 1px solid var(--line); border-radius: 22px; background: var(--card); box-shadow: 0 18px 55px #51433112; }
+    .topline { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+    .back { color: var(--accent); font: 600 .9rem system-ui, sans-serif; text-decoration: none; }
+    .back:hover { text-decoration: underline; }
+    .back:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+    .eyebrow { margin: 0; color: var(--accent); font: 700 .72rem system-ui, sans-serif; letter-spacing: .15em; text-transform: uppercase; }
+    h1 { margin: 1rem 0 .4rem; font-size: clamp(2.4rem, 10vw, 3.5rem); letter-spacing: -.055em; }
+    .help { margin: 0; color: var(--muted); font: .95rem/1.5 system-ui, sans-serif; }
+    .scoreline { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin: 1.25rem 0 .65rem; color: var(--muted); font: 600 .9rem system-ui, sans-serif; }
+    .score { color: var(--ink); font-variant-numeric: tabular-nums; }
+    .environment { margin-left: auto; padding: .35rem .7rem; border-radius: 999px; color: #35554a; background: #e6efe8; font-size: .82rem; }
+    .scene { overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: #dce9e3; }
+    canvas { display: block; width: 100%; height: auto; }
+    .status { min-height: 3rem; display: grid; place-items: center; margin: .75rem 0 0; padding: .5rem; border-radius: 11px; color: var(--ink); background: #f5ecdc; font: 600 .95rem system-ui, sans-serif; text-align: center; }
+    .actions { display: flex; justify-content: center; gap: .75rem; margin-top: 1rem; }
+    .action { min-height: 44px; padding: .7rem 1.2rem; border: 0; border-radius: 999px; color: white; background: var(--ink); font: 600 .95rem system-ui, sans-serif; cursor: pointer; transition: background .15s ease, transform .15s ease; }
+    .action:hover { transform: translateY(-1px); background: #40515a; }
+    .footer { margin: 1.25rem 0 0; color: var(--muted); font: .8rem/1.5 system-ui, sans-serif; text-align: center; }
+    @media (max-width: 420px) { .actions { flex-wrap: wrap; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+  <main class="game" aria-labelledby="title">
+    <div class="topline">
+      <p class="eyebrow">A little trail ride</p>
+      <a class="back" href="fromscratch.html">← Mountain Biking Page</a>
+    </div>
+    <h1 id="title">Trail Rider</h1>
+    <p class="help">Ride as far as you can. Press Space to jump over rocks and logs.</p>
+    <div class="scoreline"><span>Distance <strong class="score" id="score">0 m</strong></span><span class="environment" id="environment" aria-live="polite">🌲 Forest · Clear</span></div>
+    <div class="scene"><canvas id="trail" width="960" height="390" role="img" aria-label="A detailed mountain biker rides through forest, desert, alpine snow, and rainforest weather. Press Space to jump over obstacles."></canvas></div>
+    <p class="status" id="status" role="status" aria-live="polite">Ride on! Press Space to jump.</p>
+    <div class="actions">
+      <button class="action" id="pause" type="button" aria-pressed="false">Pause</button>
+      <button class="action" id="restart" type="button">Restart ride</button>
+    </div>
+    <p class="footer">Spacebar to jump · P to pause · Avoid rocks and logs</p>
+  </main>
+  <script>
+    (() => {
+      const canvas = document.querySelector('#trail');
+      const ctx = canvas.getContext('2d');
+      const worldWidth = 640, worldHeight = 260;
+      ctx.scale(canvas.width / worldWidth, canvas.height / worldHeight);
+      const scoreDisplay = document.querySelector('#score');
+      const environmentDisplay = document.querySelector('#environment');
+      const status = document.querySelector('#status');
+      const pauseButton = document.querySelector('#pause');
+      const restartButton = document.querySelector('#restart');
+      const ground = 207;
+      let riderY = ground - 32;
+      let velocityY = 0;
+      let jumping = false;
+      let obstacles = [];
+      let distance = 0;
+      let speed = 4;
+      let frame = 0;
+      let paused = false;
+      let crashed = false;
+      let explosion = [];
+      const environments = [
+        { name: 'Forest', weather: 'Clear', sky: ['#9ed1dc', '#d9ead8'], surface: '#77905a', trail: '#b68c61', trees: '#38634b' },
+        { name: 'Desert', weather: 'Hot & windy', sky: ['#e9a96f', '#f8d49b'], surface: '#d6ad68', trail: '#c28d50', trees: '#527044' },
+        { name: 'Alpine', weather: 'Snowfall', sky: ['#8dbbd2', '#e4f0f2'], surface: '#eaf0ee', trail: '#c7d3d5', trees: '#456b70' },
+        { name: 'Rainforest', weather: 'Rain showers', sky: ['#668e83', '#b8cabb'], surface: '#4f694c', trail: '#79644e', trees: '#244d3d' }
+      ];
+
+      function currentEnvironment() { return environments[Math.floor(distance / 90) % environments.length]; }
+
+      function roundedRect(x, y, w, h, r, color) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, r);
+        ctx.fill();
+      }
+
+      function draw() {
+        ctx.clearRect(0, 0, worldWidth, worldHeight);
+        const biome = currentEnvironment();
+        const environmentText = `${biome.name} · ${biome.weather}`;
+        if (environmentDisplay.textContent !== environmentText) environmentDisplay.textContent = environmentText;
+        const sky = ctx.createLinearGradient(0, 0, 0, ground);
+        sky.addColorStop(0, biome.sky[0]); sky.addColorStop(1, biome.sky[1]);
+        ctx.fillStyle = sky; ctx.fillRect(0, 0, worldWidth, ground);
+        if (biome.name === 'Forest' || biome.name === 'Desert') {
+          const sunX = biome.name === 'Desert' ? 510 : 540;
+          ctx.fillStyle = biome.name === 'Desert' ? '#ffefb0' : '#fff5c6';
+          ctx.beginPath(); ctx.arc(sunX, 43, biome.name === 'Desert' ? 25 : 18, 0, Math.PI * 2); ctx.fill();
+        }
+
+        if (biome.name === 'Forest') {
+          ctx.fillStyle = '#9bbda5'; ctx.beginPath(); ctx.moveTo(0, 158); ctx.quadraticCurveTo(120, 104, 245, 151); ctx.quadraticCurveTo(390, 95, 640, 153); ctx.lineTo(640, ground); ctx.lineTo(0, ground); ctx.fill();
+          ctx.fillStyle = '#5f8866';
+          for (let i = 0; i < 11; i++) {
+            const x = ((i * 83 - frame * .8) % 760 + 760) % 760 - 60, y = 160 + i % 3 * 8, size = 18 + i % 3 * 5;
+            ctx.fillRect(x - 3, y - 7, 6, 18);
+            ctx.beginPath(); ctx.moveTo(x, y - size); ctx.lineTo(x - size * .55, y + 2); ctx.lineTo(x + size * .55, y + 2); ctx.closePath(); ctx.fill();
+            ctx.beginPath(); ctx.moveTo(x, y - size * .65); ctx.lineTo(x - size * .7, y + 10); ctx.lineTo(x + size * .7, y + 10); ctx.closePath(); ctx.fill();
+          }
+        } else if (biome.name === 'Desert') {
+          ctx.fillStyle = '#d99559'; ctx.beginPath(); ctx.moveTo(0, 155); ctx.quadraticCurveTo(120, 104, 270, 157); ctx.quadraticCurveTo(430, 104, 640, 149); ctx.lineTo(640, ground); ctx.lineTo(0, ground); ctx.fill();
+          ctx.fillStyle = '#e8b873'; ctx.beginPath(); ctx.moveTo(0, 176); ctx.quadraticCurveTo(160, 136, 325, 177); ctx.quadraticCurveTo(470, 142, 640, 176); ctx.lineTo(640, ground); ctx.lineTo(0, ground); ctx.fill();
+          ctx.fillStyle = '#71884e';
+          for (let i = 0; i < 5; i++) {
+            const x = ((i * 151 + 28 - frame * .65) % 800 + 800) % 800 - 80, y = 181 + i % 2 * 8;
+            ctx.fillRect(x - 3, y - 26, 6, 29); ctx.fillRect(x - 11, y - 18, 9, 5); ctx.fillRect(x - 11, y - 18, 5, -11); ctx.fillRect(x + 3, y - 13, 10, 5); ctx.fillRect(x + 8, y - 13, 5, -12);
+          }
+        } else if (biome.name === 'Alpine') {
+          ctx.fillStyle = '#91b3c0'; ctx.beginPath(); ctx.moveTo(0, 165); ctx.lineTo(95, 83); ctx.lineTo(165, 150); ctx.lineTo(285, 44); ctx.lineTo(420, 163); ctx.lineTo(530, 75); ctx.lineTo(640, 157); ctx.lineTo(640, ground); ctx.lineTo(0, ground); ctx.fill();
+          ctx.fillStyle = '#f5f7f2'; ctx.beginPath(); ctx.moveTo(285, 44); ctx.lineTo(260, 83); ctx.lineTo(285, 72); ctx.lineTo(308, 90); ctx.closePath(); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(530, 75); ctx.lineTo(507, 104); ctx.lineTo(532, 96); ctx.lineTo(551, 111); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = '#557c83';
+          for (let i = 0; i < 10; i++) {
+            const x = ((i * 88 - frame * .7) % 760 + 760) % 760 - 60, y = 172 + i % 2 * 10;
+            ctx.beginPath(); ctx.moveTo(x, y - 37); ctx.lineTo(x - 18, y); ctx.lineTo(x + 18, y); ctx.closePath(); ctx.fill();
+            ctx.beginPath(); ctx.moveTo(x, y - 25); ctx.lineTo(x - 22, y + 8); ctx.lineTo(x + 22, y + 8); ctx.closePath(); ctx.fill();
+          }
+        } else {
+          ctx.fillStyle = '#527568'; ctx.beginPath(); ctx.moveTo(0, 151); ctx.quadraticCurveTo(150, 108, 305, 157); ctx.quadraticCurveTo(480, 93, 640, 145); ctx.lineTo(640, ground); ctx.lineTo(0, ground); ctx.fill();
+          ctx.fillStyle = '#315d49';
+          for (let i = 0; i < 9; i++) {
+            const x = ((i * 105 - frame * .95) % 760 + 760) % 760 - 60, y = 157 + i % 2 * 10;
+            ctx.fillRect(x - 3, y - 20, 6, 25);
+            ctx.beginPath(); ctx.ellipse(x - 10, y - 21, 14, 7, -.4, 0, Math.PI * 2); ctx.ellipse(x + 10, y - 26, 15, 7, .35, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+        // Weather crosses the foreground to make each region feel different.
+        if (biome.weather === 'Snowfall' || biome.weather === 'Rain showers' || biome.weather === 'Hot & windy') {
+          for (let i = 0; i < 34; i++) {
+            const x = (i * 71 + frame * (biome.weather === 'Hot & windy' ? -1.4 : -.7)) % worldWidth;
+            const y = (i * 43 + frame * (biome.weather === 'Snowfall' ? 1.2 : 3.2)) % ground;
+            ctx.strokeStyle = biome.weather === 'Snowfall' ? '#ffffffb8' : biome.weather === 'Rain showers' ? '#d7eef0a8' : '#fff1c778';
+            ctx.lineWidth = biome.weather === 'Snowfall' ? 2 : 1;
+            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (biome.weather === 'Rain showers' ? -4 : 3), y + (biome.weather === 'Snowfall' ? 4 : 10)); ctx.stroke();
+          }
+        }
+        // Trail and moving ground marks
+        ctx.fillStyle = biome.surface; ctx.fillRect(0, ground, worldWidth, worldHeight - ground);
+        ctx.fillStyle = biome.trail; ctx.fillRect(0, ground, worldWidth, 5);
+        ctx.fillStyle = biome.name === 'Alpine' ? '#f9fcfb' : biome.name === 'Desert' ? '#e9c47d' : '#c8a477';
+        for (let i = 0; i < 8; i++) ctx.fillRect(((i * 105 - (frame * speed) % 105) + 640) % 640, ground + 25 + (i % 2) * 13, 24, 3);
+        ctx.fillStyle = biome.trees;
+        for (let i = 0; i < 24; i++) {
+          const grassX = ((i * 31 - frame * speed * .8) % 690 + 690) % 690 - 25;
+          ctx.beginPath(); ctx.moveTo(grassX, ground + 2); ctx.lineTo(grassX + 4, ground - 5 - i % 3 * 2); ctx.lineTo(grassX + 7, ground + 2); ctx.fill();
+        }
+        // Bike and rider
+        const bikeX = 118, wheelY = riderY + 30;
+        if (!crashed) {
+          ctx.strokeStyle = '#27333a'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.arc(bikeX, wheelY, 13, 0, Math.PI * 2); ctx.arc(bikeX + 37, wheelY, 13, 0, Math.PI * 2); ctx.stroke();
+          ctx.strokeStyle = '#83908c'; ctx.lineWidth = 1;
+          for (const wheelX of [bikeX, bikeX + 37]) {
+            ctx.beginPath(); ctx.arc(wheelX, wheelY, 9, 0, Math.PI * 2); ctx.stroke();
+            for (let spoke = 0; spoke < 8; spoke++) {
+              const angle = spoke * Math.PI / 4 + frame * .08;
+              ctx.beginPath(); ctx.moveTo(wheelX, wheelY); ctx.lineTo(wheelX + Math.cos(angle) * 9, wheelY + Math.sin(angle) * 9); ctx.stroke();
+            }
+          }
+          ctx.strokeStyle = '#bd684f'; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.moveTo(bikeX, wheelY); ctx.lineTo(bikeX + 14, wheelY - 21); ctx.lineTo(bikeX + 24, wheelY); ctx.lineTo(bikeX, wheelY); ctx.moveTo(bikeX + 14, wheelY - 21); ctx.lineTo(bikeX + 37, wheelY); ctx.lineTo(bikeX + 32, wheelY - 23); ctx.stroke();
+          ctx.strokeStyle = '#27333a'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(bikeX + 32, wheelY - 23); ctx.lineTo(bikeX + 34, wheelY - 40); ctx.moveTo(bikeX + 29, wheelY - 40); ctx.lineTo(bikeX + 39, wheelY - 40); ctx.stroke();
+          ctx.strokeStyle = '#bd684f'; ctx.lineWidth = 3.5;
+          ctx.beginPath(); ctx.moveTo(bikeX + 28, wheelY - 40); ctx.lineTo(bikeX + 30, wheelY - 40); ctx.moveTo(bikeX + 38, wheelY - 40); ctx.lineTo(bikeX + 41, wheelY - 40); ctx.stroke();
+          const crankX = bikeX + 24, crankY = wheelY, crankLength = 7;
+          const pedalAngle = frame * .2;
+          const pedals = [pedalAngle, pedalAngle + Math.PI].map(angle => ({ x: crankX + Math.cos(angle) * crankLength, y: crankY + Math.sin(angle) * crankLength, angle }));
+          const hip = { x: bikeX + 17, y: wheelY - 25 };
+          function drawPedalingLeg(pedal, bend, color) {
+            const knee = { x: (hip.x + pedal.x) / 2 + bend, y: (hip.y + pedal.y) / 2 - 2 };
+            ctx.strokeStyle = color; ctx.lineWidth = 4.5; ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(hip.x, hip.y); ctx.lineTo(knee.x, knee.y); ctx.lineTo(pedal.x, pedal.y); ctx.stroke();
+            ctx.fillStyle = color; ctx.beginPath(); ctx.arc(knee.x, knee.y, 2.4, 0, Math.PI * 2); ctx.fill();
+          }
+          // Far leg pedals opposite the near leg; each shoe stays on its rotating pedal.
+          drawPedalingLeg(pedals[1], -2.5, '#304353');
+          ctx.strokeStyle = '#27333a'; ctx.lineWidth = 2.3;
+          ctx.beginPath();
+          ctx.moveTo(crankX, crankY);
+          ctx.lineTo(pedals[0].x, pedals[0].y);
+          ctx.moveTo(crankX, crankY);
+          ctx.lineTo(pedals[1].x, pedals[1].y);
+          ctx.stroke();
+          ctx.fillStyle = '#27333a'; ctx.beginPath(); ctx.arc(crankX, crankY, 2.5, 0, Math.PI * 2); ctx.fill();
+          pedals.forEach(pedal => {
+            ctx.strokeStyle = '#202b35'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(pedal.x - 3, pedal.y + 1); ctx.lineTo(pedal.x + 3, pedal.y + 1); ctx.stroke();
+          });
+          drawPedalingLeg(pedals[0], 2.5, '#26383a');
+          pedals.forEach(pedal => {
+            ctx.fillStyle = '#27333a'; ctx.beginPath(); ctx.ellipse(pedal.x + 2, pedal.y - 1.5, 4.5, 2.5, .08, 0, Math.PI * 2); ctx.fill();
+          });
+          ctx.lineCap = 'butt';
+          // Cycling shorts and fitted jersey
+          ctx.fillStyle = '#273d50'; ctx.beginPath(); ctx.moveTo(bikeX + 12, wheelY - 29); ctx.lineTo(bikeX + 22, wheelY - 29); ctx.lineTo(bikeX + 25, wheelY - 21); ctx.lineTo(bikeX + 17, wheelY - 19); ctx.lineTo(bikeX + 11, wheelY - 23); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = '#3e7890'; ctx.strokeStyle = '#284f64'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(bikeX + 13, wheelY - 39); ctx.quadraticCurveTo(bikeX + 19, wheelY - 42, bikeX + 23, wheelY - 37); ctx.lineTo(bikeX + 28, wheelY - 28); ctx.lineTo(bikeX + 23, wheelY - 24); ctx.lineTo(bikeX + 15, wheelY - 28); ctx.lineTo(bikeX + 11, wheelY - 32); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#d98a58'; ctx.beginPath(); ctx.arc(bikeX + 20, wheelY - 45, 5.5, 0, Math.PI * 2); ctx.fill();
+          // Bent arms, gloves, and helmet
+          ctx.strokeStyle = '#d98a58'; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(bikeX + 22, wheelY - 37); ctx.lineTo(bikeX + 27, wheelY - 33); ctx.lineTo(bikeX + 30, wheelY - 40);
+          ctx.moveTo(bikeX + 15, wheelY - 36); ctx.lineTo(bikeX + 24, wheelY - 33); ctx.lineTo(bikeX + 38, wheelY - 40);
+          ctx.stroke();
+          ctx.fillStyle = '#27333a'; ctx.beginPath(); ctx.arc(bikeX + 30, wheelY - 40, 2.8, 0, Math.PI * 2); ctx.arc(bikeX + 38, wheelY - 40, 2.8, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#e0b34e'; ctx.beginPath(); ctx.ellipse(bikeX + 20, wheelY - 50, 8, 4.5, -.1, Math.PI, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#27333a'; ctx.fillRect(bikeX + 12, wheelY - 50, 14, 2);
+          ctx.fillStyle = '#fff4db'; ctx.beginPath(); ctx.arc(bikeX + 22, wheelY - 45, 1, 0, Math.PI * 2); ctx.fill();
+          ctx.lineCap = 'butt';
+        }
+        // Obstacles
+        obstacles.forEach(item => {
+          ctx.fillStyle = '#5b5144'; ctx.globalAlpha = .2;
+          ctx.beginPath(); ctx.ellipse(item.x + 20, ground + 2, item.type === 'log' ? 23 : 17, 4, 0, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+          if (item.type === 'rock') {
+            ctx.fillStyle = '#707a76'; ctx.beginPath(); ctx.moveTo(item.x, ground); ctx.lineTo(item.x + 5, ground - 17); ctx.lineTo(item.x + 17, ground - 25); ctx.lineTo(item.x + 31, ground - 13); ctx.lineTo(item.x + 35, ground); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = '#aab1a8'; ctx.beginPath(); ctx.moveTo(item.x + 5, ground - 17); ctx.lineTo(item.x + 17, ground - 25); ctx.lineTo(item.x + 19, ground - 12); ctx.lineTo(item.x + 9, ground - 9); ctx.closePath(); ctx.fill();
+            ctx.strokeStyle = '#5b6560'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(item.x + 21, ground - 11); ctx.lineTo(item.x + 27, ground - 15); ctx.stroke();
+          } else {
+            roundedRect(item.x, ground - 15, 42, 15, 7, '#805c3c');
+            ctx.strokeStyle = '#c59a6b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(item.x + 8, ground - 12); ctx.lineTo(item.x + 8, ground - 3); ctx.moveTo(item.x + 34, ground - 12); ctx.lineTo(item.x + 34, ground - 3); ctx.stroke();
+            ctx.strokeStyle = '#d1a574'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(item.x + 16, ground - 12); ctx.quadraticCurveTo(item.x + 19, ground - 7, item.x + 16, ground - 3); ctx.moveTo(item.x + 24, ground - 13); ctx.quadraticCurveTo(item.x + 27, ground - 8, item.x + 24, ground - 4); ctx.stroke();
+            ctx.fillStyle = '#c59a6b'; ctx.beginPath(); ctx.ellipse(item.x + 3, ground - 7.5, 2.5, 6, 0, 0, Math.PI * 2); ctx.fill();
+          }
+        });
+        if (paused || crashed) {
+          ctx.fillStyle = '#27333a99'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = '#fffaf1'; ctx.font = '700 28px system-ui, sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText(crashed ? 'Ride over!' : 'Paused', worldWidth / 2, 133);
+        }
+        explosion.forEach(piece => {
+          ctx.globalAlpha = Math.max(0, piece.life / 38);
+          ctx.fillStyle = piece.color;
+          ctx.beginPath(); ctx.arc(piece.x, piece.y, piece.size, 0, Math.PI * 2); ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+      }
+
+      function tick() {
+        if (crashed) {
+          explosion.forEach(piece => {
+            piece.x += piece.vx; piece.y += piece.vy; piece.vy += .16; piece.life--;
+          });
+          explosion = explosion.filter(piece => piece.life > 0);
+        }
+        if (!paused && !crashed) {
+          frame++;
+          distance += speed / 60;
+          speed = Math.min(12, 4 + distance / 65);
+          scoreDisplay.textContent = `${Math.floor(distance)} m`;
+          if (frame % Math.max(30, Math.floor(90 - speed * 5)) === 0) obstacles.push({ x: 660, type: Math.random() > .5 ? 'rock' : 'log' });
+          obstacles.forEach(item => item.x -= speed);
+          obstacles = obstacles.filter(item => item.x > -50);
+          if (jumping) {
+            riderY += velocityY;
+            velocityY += .65;
+            if (riderY >= ground - 32) { riderY = ground - 32; jumping = false; }
+          }
+          const bikeFront = 155;
+          if (obstacles.some(item => item.x < bikeFront && item.x + 40 > bikeFront - 12 && riderY > ground - 62)) {
+            crashed = true;
+            const burstColors = ['#bd684f', '#e6a755', '#fff1ce', '#27333a', '#f06b45'];
+            explosion = Array.from({ length: 32 }, (_, index) => {
+              const angle = Math.PI * 2 * index / 32 + Math.random() * .18;
+              const force = 2 + Math.random() * 5;
+              return { x: 139, y: riderY + 4, vx: Math.cos(angle) * force, vy: Math.sin(angle) * force - 1.5, size: 2 + Math.random() * 4, color: burstColors[index % burstColors.length], life: 24 + Math.floor(Math.random() * 15) };
+            });
+            status.textContent = `Ride over at ${Math.floor(distance)} meters. Press Restart ride to try again.`;
+          }
+        }
+        draw();
+        requestAnimationFrame(tick);
+      }
+
+      function jump() {
+        if (!jumping && !paused && !crashed) { jumping = true; velocityY = -11.5; }
+      }
+      function togglePause() {
+        if (crashed) return;
+        paused = !paused;
+        pauseButton.textContent = paused ? 'Resume' : 'Pause';
+        pauseButton.setAttribute('aria-pressed', String(paused));
+        status.textContent = paused ? 'Ride paused. Press P or Resume to continue.' : 'Ride on! Press Space to jump.';
+      }
+      function restart() {
+        riderY = ground - 32; velocityY = 0; jumping = false; obstacles = [];
+        distance = 0; speed = 4; frame = 0; paused = false; crashed = false; explosion = [];
+        scoreDisplay.textContent = '0 m'; status.textContent = 'Ride on! Press Space to jump.';
+        pauseButton.textContent = 'Pause'; pauseButton.setAttribute('aria-pressed', 'false');
+      }
+
+      document.addEventListener('keydown', event => {
+        if (event.code === 'Space' && !event.repeat && !['BUTTON', 'A'].includes(document.activeElement.tagName)) {
+          event.preventDefault(); jump();
+        }
+        if (event.code === 'KeyP' && !event.repeat) togglePause();
+      });
+      canvas.addEventListener('click', jump);
+      pauseButton.addEventListener('click', togglePause);
+      restartButton.addEventListener('click', restart);
+      tick();
+    })();
+  </script>
+</body>
+</html>
